@@ -1,0 +1,28 @@
+[package]
+name = "keyforge"
+version = "0.1.0"
+edition = "2021"
+description = "Client-side password, passphrase, and username generator (Rust core, compiled to WebAssembly)"
+license = "MIT"
+repository = "https://github.com/YOUR_USERNAME/keyforge"
+
+# cdylib -> lets wasm-pack build a .wasm module
+# rlib   -> lets `cargo test` run the native unit tests below
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+rand = "0.8"
+# "js" makes getrandom pull entropy from crypto.getRandomValues in the
+# browser when compiled for wasm32-unknown-unknown. On any other target
+# (e.g. running `cargo test` natively) this feature is a no-op and the
+# normal OS RNG is used instead.
+getrandom = { version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
