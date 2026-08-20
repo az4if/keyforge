@@ -247,6 +247,14 @@ body {
   color: var(--success);
   border-color: var(--success);
 }
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.icon-btn:disabled:hover {
+  color: var(--ink-dim);
+  border-color: var(--border-strong);
+}
 
 /* ---------- entropy tumbler meter (signature element) ----------
    Ten pins, styled after a lock's tumbler pins. As entropy rises more
@@ -304,6 +312,19 @@ body {
   font-size: 0.82rem;
   color: var(--ink-dim);
   font-family: var(--font-mono);
+  transition: color 0.35s ease;
+}
+
+.meter-label.is-weak {
+  color: var(--danger);
+}
+
+.meter-label.is-fair {
+  color: var(--fair);
+}
+
+.meter-label.is-strong {
+  color: var(--success);
 }
 
 .inline-error {
@@ -520,6 +541,9 @@ select {
   color: var(--ink);
   cursor: pointer;
   margin-top: 14px;
+}
+.checkbox-row[hidden] {
+  display: none;
 }
 .checkbox-row:first-of-type {
   margin-top: 0;

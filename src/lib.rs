@@ -28,6 +28,7 @@ const AMBIGUOUS: &str = "0O1lI|`'\"{}[]()/\\;:,.<>~";
 // --- Shared result / error types ------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GeneratedResult {
     pub value: String,
     pub entropy_bits: f64,
@@ -53,6 +54,8 @@ pub enum GenError {
     EmptyCharset,
     MinimumsExceedLength,
     WordCountOutOfRange,
+    InvalidEmail,
+    InvalidDomain,
 }
 
 impl std::fmt::Display for GenError {
@@ -64,6 +67,8 @@ impl std::fmt::Display for GenError {
                 "minimum numbers + minimum special characters can't exceed length"
             }
             GenError::WordCountOutOfRange => "word count must be between 3 and 20",
+            GenError::InvalidEmail => "enter a valid email address, like you@example.com",
+            GenError::InvalidDomain => "enter a valid domain, like example.com",
         };
         write!(f, "{msg}")
     }
@@ -262,13 +267,42 @@ pub fn generate_passphrase(opts: &PassphraseOptions) -> Result<GeneratedResult, 
     })
 }
 
-// --- Username ---------------------------------------------------------
+// --- Username / email alias ---------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UsernameStyle {
+    PlusAddressed,
+    CatchAll,
+    ForwardedAlias,
     RandomWord,
     AdjectiveNoun,
+}
+
+/// Forwarding services supported by the "Forwarded email alias" style.
+/// Each maps to the domain that service hands out aliases on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AliasService {
+    SimpleLogin,
+    AddyIo,
+    FirefoxRelay,
+    DuckDuckGo,
+    Fastmail,
+    ICloud,
+}
+
+impl AliasService {
+    fn domain(&self) -> &'static str {
+        match self {
+            AliasService::SimpleLogin => "simplelogin.co",
+            AliasService::AddyIo => "addy.io",
+            AliasService::FirefoxRelay => "mozmail.com",
+            AliasService::DuckDuckGo => "duck.com",
+            AliasService::Fastmail => "fastmail.com",
+            AliasService::ICloud => "icloud.com",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,6 +311,23 @@ pub struct UsernameOptions {
     pub style: UsernameStyle,
     pub capitalize: bool,
     pub include_number: bool,
+    /// Your real inbox, used as the base for a "local+tag@domain" address.
+    /// Only read for `PlusAddressed`.
+    #[serde(default)]
+    pub base_email: Option<String>,
+    /// A domain you control that accepts mail for any local part. Only
+    /// read for `CatchAll`.
+    #[serde(default)]
+    pub domain: Option<String>,
+    /// Optional site/service name to fold into the alias so it's
+    /// identifiable later (e.g. "amazon"). Read for all three email
+    /// styles; when omitted a random word (or two) is used instead.
+    #[serde(default)]
+    pub site: Option<String>,
+    /// Which forwarding service to generate the alias for. Only read
+    /// for `ForwardedAlias`; defaults to SimpleLogin.
+    #[serde(default)]
+    pub alias_service: Option<AliasService>,
 }
 
 impl Default for UsernameOptions {
@@ -285,44 +336,186 @@ impl Default for UsernameOptions {
             style: UsernameStyle::AdjectiveNoun,
             capitalize: false,
             include_number: true,
+            base_email: None,
+            domain: None,
+            site: None,
+            alias_service: None,
         }
     }
 }
 
-pub fn generate_username(opts: &UsernameOptions) -> GeneratedResult {
+/// Lowercases, strips anything that isn't alphanumeric (collapsing runs
+/// into a single hyphen), and trims. Used to turn free-text "site" input
+/// into something safe to drop into a local-part or alias tag. Returns
+/// `None` if nothing usable is left.
+fn sanitize_label(input: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut last_was_dash = false;
+    for c in input.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+            last_was_dash = false;
+        } else if !out.is_empty() && !last_was_dash {
+            out.push('-');
+            last_was_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out.truncate(24);
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Splits "local@domain" and rejects anything that isn't a plausible
+/// single-@ address.
+fn parse_email(email: &str) -> Result<(String, String), GenError> {
+    let email = email.trim();
+    let mut parts = email.splitn(2, '@');
+    let local = parts.next().unwrap_or("");
+    let domain = parts.next().unwrap_or("");
+    let valid = !local.is_empty()
+        && !domain.is_empty()
+        && email.matches('@').count() == 1
+        && !local.contains(' ')
+        && !domain.contains(' ')
+        && domain.contains('.');
+    if !valid {
+        return Err(GenError::InvalidEmail);
+    }
+    Ok((local.to_string(), domain.to_lowercase()))
+}
+
+/// Normalizes a user-entered domain (strips a scheme/`www.`/trailing
+/// slash) and rejects anything that isn't plausibly a bare domain.
+fn validate_domain(domain: &str) -> Result<String, GenError> {
+    let mut d = domain.trim().to_lowercase();
+    for prefix in ["https://", "http://"] {
+        if let Some(stripped) = d.strip_prefix(prefix) {
+            d = stripped.to_string();
+        }
+    }
+    if let Some(stripped) = d.strip_prefix("www.") {
+        d = stripped.to_string();
+    }
+    d = d.trim_end_matches('/').to_string();
+    if d.is_empty() || !d.contains('.') || d.contains(' ') || d.contains('@') {
+        return Err(GenError::InvalidDomain);
+    }
+    Ok(d)
+}
+
+fn random_word(rng: &mut impl Rng) -> (String, f64) {
+    let word = words::WORDS.choose(rng).unwrap().to_string();
+    (word, (words::WORDS.len() as f64).log2())
+}
+
+fn random_words(rng: &mut impl Rng, count: usize) -> (String, f64) {
+    let parts: Vec<&str> = (0..count).map(|_| *words::WORDS.choose(rng).unwrap()).collect();
+    let bits = (words::WORDS.len() as f64).log2() * count as f64;
+    (parts.join("-"), bits)
+}
+
+/// Picks the tag/local-part for an email-alias style: the sanitized
+/// `site` hint if one was given (contributes no randomness — it's a
+/// label, not a secret), otherwise `word_count` random words.
+fn email_tag(rng: &mut impl Rng, site: Option<&str>, word_count: usize) -> (String, f64) {
+    match site.and_then(sanitize_label) {
+        Some(label) => (label, 0.0),
+        None if word_count <= 1 => random_word(rng),
+        None => random_words(rng, word_count),
+    }
+}
+
+pub fn generate_username(opts: &UsernameOptions) -> Result<GeneratedResult, GenError> {
     let mut rng = rand::thread_rng();
 
-    let (mut parts, mut bits) = match opts.style {
-        UsernameStyle::RandomWord => {
-            let word = words::WORDS.choose(&mut rng).unwrap().to_string();
-            let bits = (words::WORDS.len() as f64).log2();
-            (vec![word], bits)
+    match opts.style {
+        UsernameStyle::RandomWord | UsernameStyle::AdjectiveNoun => {
+            let (mut parts, mut bits) = if opts.style == UsernameStyle::RandomWord {
+                let word = words::WORDS.choose(&mut rng).unwrap().to_string();
+                let bits = (words::WORDS.len() as f64).log2();
+                (vec![word], bits)
+            } else {
+                let adjective = words::ADJECTIVES.choose(&mut rng).unwrap().to_string();
+                let noun = words::NOUNS.choose(&mut rng).unwrap().to_string();
+                let bits = (words::ADJECTIVES.len() as f64).log2()
+                    + (words::NOUNS.len() as f64).log2();
+                (vec![adjective, noun], bits)
+            };
+
+            if opts.capitalize {
+                parts = parts.iter().map(|w| capitalize_word(w)).collect();
+            }
+
+            let mut value = parts.join("");
+            if opts.include_number {
+                let n: u32 = rng.gen_range(0..1000);
+                value.push_str(&n.to_string());
+                bits += 1000f64.log2();
+            }
+
+            Ok(GeneratedResult {
+                value,
+                entropy_bits: bits,
+                strength: strength_label(bits),
+            })
         }
-        UsernameStyle::AdjectiveNoun => {
-            let adjective = words::ADJECTIVES.choose(&mut rng).unwrap().to_string();
-            let noun = words::NOUNS.choose(&mut rng).unwrap().to_string();
-            let bits =
-                (words::ADJECTIVES.len() as f64).log2() + (words::NOUNS.len() as f64).log2();
-            (vec![adjective, noun], bits)
+
+        UsernameStyle::PlusAddressed => {
+            let (local, domain) = parse_email(opts.base_email.as_deref().unwrap_or(""))?;
+            let (mut tag, mut bits) = email_tag(&mut rng, opts.site.as_deref(), 1);
+            if opts.include_number {
+                let n: u32 = rng.gen_range(0..1000);
+                tag.push_str(&n.to_string());
+                bits += 1000f64.log2();
+            }
+            Ok(GeneratedResult {
+                value: format!("{local}+{tag}@{domain}"),
+                entropy_bits: bits,
+                strength: strength_label(bits),
+            })
         }
-    };
 
-    if opts.capitalize {
-        parts = parts.iter().map(|w| capitalize_word(w)).collect();
-    }
+        UsernameStyle::CatchAll => {
+            let domain = validate_domain(opts.domain.as_deref().unwrap_or(""))?;
+            let (mut tag, mut bits) = email_tag(&mut rng, opts.site.as_deref(), 2);
+            if opts.include_number {
+                let n: u32 = rng.gen_range(0..1000);
+                tag.push('-');
+                tag.push_str(&n.to_string());
+                bits += 1000f64.log2();
+            }
+            Ok(GeneratedResult {
+                value: format!("{tag}@{domain}"),
+                entropy_bits: bits,
+                strength: strength_label(bits),
+            })
+        }
 
-    let mut value = parts.join("");
-
-    if opts.include_number {
-        let n: u32 = rng.gen_range(0..1000);
-        value.push_str(&n.to_string());
-        bits += 1000f64.log2();
-    }
-
-    GeneratedResult {
-        value,
-        entropy_bits: bits,
-        strength: strength_label(bits),
+        UsernameStyle::ForwardedAlias => {
+            let service = opts.alias_service.unwrap_or(AliasService::SimpleLogin);
+            let (mut tag, mut bits) = random_words(&mut rng, 2);
+            if let Some(label) = opts.site.as_deref().and_then(sanitize_label) {
+                tag.push('.');
+                tag.push_str(&label);
+            }
+            if opts.include_number {
+                let n: u32 = rng.gen_range(0..1000);
+                tag.push('-');
+                tag.push_str(&n.to_string());
+                bits += 1000f64.log2();
+            }
+            Ok(GeneratedResult {
+                value: format!("{tag}@{}", service.domain()),
+                entropy_bits: bits,
+                strength: strength_label(bits),
+            })
+        }
     }
 }
 
@@ -358,7 +551,7 @@ pub fn gen_passphrase(opts: JsValue) -> Result<JsValue, JsValue> {
 pub fn gen_username(opts: JsValue) -> Result<JsValue, JsValue> {
     let opts: UsernameOptions =
         serde_wasm_bindgen::from_value(opts).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let result = generate_username(&opts);
+    let result = generate_username(&opts).map_err(|e| JsValue::from_str(&e.to_string()))?;
     serde_wasm_bindgen::to_value(&result).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
@@ -565,8 +758,9 @@ mod tests {
             style: UsernameStyle::AdjectiveNoun,
             capitalize: false,
             include_number: true,
+            ..UsernameOptions::default()
         };
-        let result = generate_username(&opts);
+        let result = generate_username(&opts).unwrap();
         // Should end in 1-3 digits.
         let trailing_digits: String =
             result.value.chars().rev().take_while(|c| c.is_ascii_digit()).collect();
@@ -579,8 +773,9 @@ mod tests {
             style: UsernameStyle::RandomWord,
             capitalize: false,
             include_number: false,
+            ..UsernameOptions::default()
         };
-        let result = generate_username(&opts);
+        let result = generate_username(&opts).unwrap();
         assert!(!result.value.chars().next_back().unwrap().is_ascii_digit());
     }
 
@@ -590,10 +785,88 @@ mod tests {
             style: UsernameStyle::AdjectiveNoun,
             capitalize: true,
             include_number: false,
+            ..UsernameOptions::default()
         };
-        let result = generate_username(&opts);
+        let result = generate_username(&opts).unwrap();
         let has_uppercase = result.value.chars().any(|c| c.is_uppercase());
         assert!(has_uppercase);
+    }
+
+    #[test]
+    fn plus_addressed_splits_local_and_domain_and_inserts_tag() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::PlusAddressed,
+            include_number: false,
+            base_email: Some("Jordan@Example.com".to_string()),
+            site: Some("Amazon!!".to_string()),
+            ..UsernameOptions::default()
+        };
+        let result = generate_username(&opts).unwrap();
+        assert_eq!(result.value, "Jordan+amazon@example.com");
+    }
+
+    #[test]
+    fn plus_addressed_rejects_invalid_email() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::PlusAddressed,
+            base_email: Some("not-an-email".to_string()),
+            ..UsernameOptions::default()
+        };
+        assert_eq!(
+            generate_username(&opts).unwrap_err(),
+            GenError::InvalidEmail
+        );
+    }
+
+    #[test]
+    fn catch_all_uses_normalized_domain_and_site_tag() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::CatchAll,
+            domain: Some("https://Your-Domain.com/".to_string()),
+            site: Some("Netflix".to_string()),
+            include_number: false,
+            ..UsernameOptions::default()
+        };
+        let result = generate_username(&opts).unwrap();
+        assert_eq!(result.value, "netflix@your-domain.com");
+    }
+
+    #[test]
+    fn catch_all_rejects_invalid_domain() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::CatchAll,
+            domain: Some("not a domain".to_string()),
+            ..UsernameOptions::default()
+        };
+        assert_eq!(
+            generate_username(&opts).unwrap_err(),
+            GenError::InvalidDomain
+        );
+    }
+
+    #[test]
+    fn forwarded_alias_uses_service_domain_and_embeds_site() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::ForwardedAlias,
+            alias_service: Some(AliasService::AddyIo),
+            site: Some("Delta Airlines".to_string()),
+            include_number: false,
+            ..UsernameOptions::default()
+        };
+        let result = generate_username(&opts).unwrap();
+        assert!(result.value.ends_with("@addy.io"));
+        assert!(result.value.contains(".delta-airlines"));
+    }
+
+    #[test]
+    fn forwarded_alias_defaults_to_simplelogin() {
+        let opts = UsernameOptions {
+            style: UsernameStyle::ForwardedAlias,
+            include_number: false,
+            ..UsernameOptions::default()
+        };
+        let result = generate_username(&opts).unwrap();
+        assert!(result.value.ends_with("@simplelogin.co"));
     }
 
     #[test]
@@ -606,3 +879,4 @@ mod tests {
         }
     }
 }
+

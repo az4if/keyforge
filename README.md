@@ -5,11 +5,21 @@ WebAssembly. Everything runs client-side — nothing is sent to a server, and
 generation history is kept only in the browser's local storage.
 
 - **Rust core** (`src/`): character-set password generation, word-list
-  passphrases, and username handles, plus entropy estimation. Covered by
-  unit tests in `src/lib.rs`.
+  passphrases, and username/email alias generation, plus entropy estimation.
+  Covered by unit tests in `src/lib.rs`.
 - **Frontend** (`web/`): plain HTML/CSS/JS. No build step of its own — it
   loads the compiled wasm module from `web/pkg/`, which is generated at
   build time (see below).
+
+## Username / email alias types
+
+| Type | Example output | Notes |
+|---|---|---|
+| Plus-addressed email | `you+amazon@gmail.com` | Enter your real inbox; works with Gmail, Outlook, Fastmail, iCloud and most others |
+| Catch-all email | `amazon@yourdomain.com` | Requires a domain you control with catch-all mail enabled |
+| Forwarded email alias | `word-word.amazon@simplelogin.co` | Supported services: SimpleLogin, Addy.io, Firefox Relay, DuckDuckGo, Fastmail, iCloud |
+| Random word | `botanical42` | Single word with optional number |
+| Adjective + noun | `botanicalOtter42` | Two-word handle with optional capitalization and number |
 
 ## Deploying to GitHub Pages
 
@@ -68,3 +78,5 @@ cargo test
 - Colors, type, and layout tokens are at the top of `web/style.css`.
 - Special-character set and ambiguous-character list are constants near
   the top of `src/lib.rs`.
+- Alias service domains are in the `AliasService::domain()` impl in
+  `src/lib.rs` — add new services by extending the enum and match arm.

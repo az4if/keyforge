@@ -54,6 +54,13 @@ const ppIncludeNumber = document.getElementById("pp-include-number");
 const unStyle = document.getElementById("un-style");
 const unCapitalize = document.getElementById("un-capitalize");
 const unIncludeNumber = document.getElementById("un-include-number");
+const unBaseEmail = document.getElementById("un-base-email");
+const unDomain = document.getElementById("un-domain");
+const unAliasService = document.getElementById("un-alias-service");
+const unSite = document.getElementById("un-site");
+const unGroups = Array.from(document.querySelectorAll("[data-un-group]"));
+
+const PLACEHOLDER_TEXT = "tap forge to begin";
 
 let currentTab = "password";
 let currentValue = null; // { value, entropyBits, strength }
@@ -68,7 +75,8 @@ async function loadWasm() {
     const mod = await import("./pkg/keyforge.js");
     await mod.default();
     wasm = mod;
-    generate(); // populate the plate with a first value once ready
+    // No auto-generate: the plate stays empty until the person hits
+    // "Forge new" themselves.
   } catch (err) {
     wasmError = err;
     showError(
@@ -110,6 +118,10 @@ function readUsernameOptions() {
     style: unStyle.value,
     capitalize: unCapitalize.checked,
     includeNumber: unIncludeNumber.checked,
+    baseEmail: unBaseEmail.value,
+    domain: unDomain.value,
+    site: unSite.value,
+    aliasService: unAliasService.value,
   };
 }
 
@@ -137,21 +149,53 @@ function generate() {
   }
 }
 
+const STRENGTH_CLASSES = ["is-weak", "is-fair", "is-strong"];
+
+function strengthClass(strength) {
+  if (strength === "weak") return "is-weak";
+  if (strength === "fair") return "is-fair";
+  return "is-strong"; // "strong" and "very strong"
+}
+
 function renderValue(result) {
   output.textContent = result.value;
   output.classList.remove("is-placeholder");
+  copyBtn.disabled = false;
   updateMeter(result.entropyBits, result.strength);
 }
 
+function resetPlate() {
+  currentValue = null;
+  output.textContent = PLACEHOLDER_TEXT;
+  output.classList.add("is-placeholder");
+  copyBtn.disabled = true;
+  resetMeter();
+}
+
+function resetMeter() {
+  pins.forEach((pin) => {
+    pin.classList.remove("is-lit", "is-weak", "is-strong");
+  });
+  tumblerMeter.setAttribute("aria-label", "Entropy strength meter");
+  meterLabel.classList.remove(...STRENGTH_CLASSES);
+  meterLabel.textContent = "Forge one to see its strength";
+}
+
 function updateMeter(bits, strength) {
-  const lit = Math.max(bits > 0 ? 1 : 0, Math.min(10, Math.round(bits / 10)));
+  // Guard against non-finite values ever reaching the display — no more
+  // "NaN bits of entropy".
+  const safeBits = Number.isFinite(bits) ? bits : 0;
+  const lit = Math.max(safeBits > 0 ? 1 : 0, Math.min(10, Math.round(safeBits / 10)));
+  const cls = strengthClass(strength);
   pins.forEach((pin, i) => {
     pin.classList.toggle("is-lit", i < lit);
-    pin.classList.toggle("is-weak", i < lit && strength === "weak");
-    pin.classList.toggle("is-strong", i < lit && (strength === "strong" || strength === "very strong"));
+    pin.classList.toggle("is-weak", i < lit && cls === "is-weak");
+    pin.classList.toggle("is-strong", i < lit && cls === "is-strong");
   });
-  tumblerMeter.setAttribute("aria-label", `Entropy strength: ${strength}, about ${Math.round(bits)} bits`);
-  meterLabel.textContent = `${Math.round(bits)} bits of entropy — ${strength}`;
+  tumblerMeter.setAttribute("aria-label", `Entropy strength: ${strength}, about ${Math.round(safeBits)} bits`);
+  meterLabel.classList.remove(...STRENGTH_CLASSES);
+  meterLabel.classList.add(cls);
+  meterLabel.textContent = `${Math.round(safeBits)} bits of entropy — ${strength}`;
 }
 
 function showError(message) {
@@ -177,7 +221,7 @@ function selectTab(name) {
     panel.hidden = key !== name;
   });
   hideError();
-  if (wasm) generate();
+  resetPlate();
 }
 
 tabs.forEach((tab) => {
@@ -216,26 +260,25 @@ function updatePassphraseHint() {
       : `${words} words is a solid length.`;
 }
 
-pwLength.addEventListener("input", () => {
-  updatePasswordHint();
-  generate();
-});
-[pwUpper, pwLower, pwDigits, pwSpecial, pwAvoidAmbiguous].forEach((el) =>
-  el.addEventListener("change", generate)
-);
-[pwMinNumbers, pwMinSpecial].forEach((el) => el.addEventListener("input", generate));
+pwLength.addEventListener("input", updatePasswordHint);
+ppWords.addEventListener("input", updatePassphraseHint);
 
-ppWords.addEventListener("input", () => {
-  updatePassphraseHint();
-  generate();
-});
-[ppSeparator, ppCapitalize, ppIncludeNumber].forEach((el) =>
-  el.addEventListener("change", generate)
-);
+// Username: which fields matter depends on the selected style (an email
+// field for plus-addressed, a domain for catch-all, a service picker for
+// forwarded aliases, capitalize only for the two word-based styles).
+function updateUsernameFieldVisibility() {
+  const style = unStyle.value;
+  unGroups.forEach((el) => {
+    const styles = el.dataset.unGroup.split(" ");
+    el.hidden = !styles.includes(style);
+  });
+}
 
-[unStyle, unCapitalize, unIncludeNumber].forEach((el) =>
-  el.addEventListener("change", generate)
-);
+unStyle.addEventListener("change", () => {
+  updateUsernameFieldVisibility();
+  hideError();
+  resetPlate();
+});
 
 generateBtn.addEventListener("click", generate);
 
@@ -401,5 +444,7 @@ clearHistoryBtn.addEventListener("click", () => {
 
 updatePasswordHint();
 updatePassphraseHint();
+updateUsernameFieldVisibility();
+resetPlate();
 renderHistory();
 loadWasm();

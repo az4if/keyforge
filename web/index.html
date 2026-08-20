@@ -36,8 +36,8 @@
 
   <section class="plate-card">
     <div class="plate">
-      <output class="plate-value" id="output" for="tab-password tab-passphrase tab-username" aria-live="polite">tap forge to begin</output>
-      <button class="icon-btn" id="copy-btn" type="button" title="Copy to clipboard" aria-label="Copy to clipboard">
+      <output class="plate-value is-placeholder" id="output" for="tab-password tab-passphrase tab-username" aria-live="polite">tap forge to begin</output>
+      <button class="icon-btn" id="copy-btn" type="button" title="Copy to clipboard" aria-label="Copy to clipboard" disabled>
         <svg id="copy-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
           <rect x="7.25" y="7.25" width="9.5" height="9.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <path d="M4.75 12.75H4A1.25 1.25 0 0 1 2.75 11.5V4A1.25 1.25 0 0 1 4 2.75h7.5A1.25 1.25 0 0 1 12.75 4v.75" stroke="currentColor" stroke-width="1.4"/>
@@ -153,12 +153,46 @@
     <div class="field">
       <label for="un-style">Type</label>
       <select id="un-style">
-        <option value="adjective_noun" selected>Adjective + noun  ·  botanicalOtter</option>
+        <option value="plus_addressed" selected>Plus-addressed email  ·  you+tag@gmail.com</option>
+        <option value="catch_all">Catch-all email  ·  tag@yourdomain.com</option>
+        <option value="forwarded_alias">Forwarded email alias  ·  via SimpleLogin, addy.io…</option>
         <option value="random_word">Random word  ·  botanical</option>
+        <option value="adjective_noun">Adjective + noun  ·  botanicalOtter</option>
       </select>
     </div>
 
-    <label class="checkbox-row">
+    <div class="field" data-un-group="plus_addressed">
+      <label for="un-base-email">Your email address</label>
+      <input type="email" id="un-base-email" placeholder="you@example.com" autocomplete="email" inputmode="email" />
+      <p class="hint">We tuck a "+tag" in before the @ — Gmail, Outlook, iCloud, Fastmail and most others deliver it straight to this inbox.</p>
+    </div>
+
+    <div class="field" data-un-group="catch_all">
+      <label for="un-domain">Your domain</label>
+      <input type="text" id="un-domain" placeholder="yourdomain.com" autocomplete="off" />
+      <p class="hint">A domain you control with catch-all mail turned on, so anything@yourdomain.com reaches your inbox.</p>
+    </div>
+
+    <div class="field" data-un-group="forwarded_alias">
+      <label for="un-alias-service">Alias service</label>
+      <select id="un-alias-service">
+        <option value="simple_login" selected>SimpleLogin  ·  simplelogin.co</option>
+        <option value="addy_io">Addy.io (AnonAddy)  ·  addy.io</option>
+        <option value="firefox_relay">Firefox Relay  ·  mozmail.com</option>
+        <option value="duck_duck_go">DuckDuckGo Email Protection  ·  duck.com</option>
+        <option value="fastmail">Fastmail masked email  ·  fastmail.com</option>
+        <option value="i_cloud">iCloud Hide My Email  ·  icloud.com</option>
+      </select>
+      <p class="hint">Picks the domain that service hands out aliases on. You'll still need to create the real alias in that service.</p>
+    </div>
+
+    <div class="field" data-un-group="plus_addressed catch_all forwarded_alias">
+      <label for="un-site">Site or service <em>(optional)</em></label>
+      <input type="text" id="un-site" placeholder="e.g. amazon" autocomplete="off" />
+      <p class="hint">Labels the alias so you can tell where it's used later. Leave blank for a random tag instead.</p>
+    </div>
+
+    <label class="checkbox-row" data-un-group="random_word adjective_noun">
       <input type="checkbox" id="un-capitalize" />
       <span>Capitalize</span>
     </label>
