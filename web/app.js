@@ -22,8 +22,6 @@ const panels = {
 
 const output = document.getElementById("output");
 const copyBtn = document.getElementById("copy-btn");
-const copyIcon = document.getElementById("copy-icon");
-const checkIcon = document.getElementById("check-icon");
 const generateBtn = document.getElementById("generate-btn");
 const errorBox = document.getElementById("error");
 const meterLabel = document.getElementById("meter-label");
@@ -314,13 +312,9 @@ copyBtn.addEventListener("click", async () => {
   if (!currentValue) return;
   const ok = await copyText(currentValue.value);
   if (ok) {
-    copyIcon.hidden = true;
-    checkIcon.hidden = false;
     copyBtn.classList.add("is-copied");
     showToast("Copied to clipboard");
     setTimeout(() => {
-      copyIcon.hidden = false;
-      checkIcon.hidden = true;
       copyBtn.classList.remove("is-copied");
     }, 1200);
   } else {
