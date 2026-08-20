@@ -16,7 +16,7 @@
 
   --ink: #ede9e0;
   --ink-dim: #9b9ca8;
-  --ink-faint: #6c6d7a;
+  --ink-faint: #83848f;
 
   --brass: #c9a24b;
   --brass-bright: #e8c977;
@@ -24,6 +24,7 @@
 
   --teal: #6c9aa0;
   --danger: #c1503d;
+  --danger-text: #e59d90;
   --success: #6b9e6e;
   --fair: #c9a24b;
 
@@ -316,7 +317,7 @@ body {
 }
 
 .meter-label.is-weak {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .meter-label.is-fair {
@@ -367,6 +368,14 @@ body {
 }
 .forge-btn:active {
   transform: translateY(1px);
+}
+.forge-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+}
+.forge-btn:disabled:active {
+  transform: none;
 }
 
 /* ---------- options ---------- */
@@ -437,14 +446,24 @@ body {
 /* range input */
 
 input[type="range"] {
+  --range-progress: 0%;
   width: 100%;
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
   border-radius: 2px;
-  background: var(--surface-raised);
+  background: linear-gradient(
+    to right,
+    var(--brass) var(--range-progress),
+    var(--surface-raised) var(--range-progress)
+  );
   outline: none;
   cursor: pointer;
+}
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px 0 0 2px;
+  background: var(--brass);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -596,7 +615,7 @@ select {
   padding: 2px 4px;
 }
 .link-btn:hover {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .history-list {
@@ -608,6 +627,21 @@ select {
   gap: 2px;
   max-height: 360px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.history-list::-webkit-scrollbar {
+  width: 8px;
+}
+.history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.history-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+.history-list::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-faint);
 }
 
 .history-empty {
@@ -685,7 +719,7 @@ select {
   background: var(--surface-raised);
 }
 .history-actions button.delete:hover {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .history-actions svg {
   width: 14px;
@@ -726,6 +760,12 @@ select {
     font-size: 1rem;
   }
   .history-badge {
-    display: none;
+    width: auto;
+    padding: 3px 5px;
+    font-size: 0;
+  }
+  .history-badge::after {
+    content: attr(data-short);
+    font-size: 0.68rem;
   }
 }

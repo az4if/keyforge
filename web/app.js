@@ -11,6 +11,12 @@ const TYPE_LABELS = {
   username: "Username",
 };
 
+const TYPE_LABELS_SHORT = {
+  password: "PW",
+  passphrase: "PP",
+  username: "UN",
+};
+
 // ---- DOM references --------------------------------------------------
 
 const tabs = Array.from(document.querySelectorAll(".tab"));
@@ -68,11 +74,27 @@ let currentValue = null; // { value, entropyBits, strength }
 let wasm = null;
 let wasmError = null;
 
+const FORGE_BTN_LABEL = generateBtn.innerHTML;
+
+function setForgeBtnLoading(isLoading) {
+  if (isLoading) {
+    generateBtn.disabled = true;
+    generateBtn.setAttribute("aria-busy", "true");
+    generateBtn.textContent = "Loading engine…";
+  } else {
+    generateBtn.disabled = false;
+    generateBtn.removeAttribute("aria-busy");
+    generateBtn.innerHTML = FORGE_BTN_LABEL;
+  }
+}
+
 async function loadWasm() {
+  setForgeBtnLoading(true);
   try {
     const mod = await import("./pkg/keyforge.js");
     await mod.default();
     wasm = mod;
+    setForgeBtnLoading(false);
     // No auto-generate: the plate stays empty until the person hits
     // "Forge new" themselves.
   } catch (err) {
@@ -83,6 +105,8 @@ async function loadWasm() {
         "or push to GitHub for the included Actions workflow to build it."
     );
     generateBtn.disabled = true;
+    generateBtn.removeAttribute("aria-busy");
+    generateBtn.innerHTML = FORGE_BTN_LABEL;
     console.error(err);
   }
 }
@@ -240,6 +264,15 @@ document.querySelector(".tabs").addEventListener("keydown", (event) => {
 
 // ---- live hints & value outputs -------------------------------------------
 
+// Drives the brass "fill" on range inputs — native range styling has no
+// concept of a filled track, so we paint one via a CSS custom property.
+function updateRangeFill(input) {
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const pct = ((Number(input.value) - min) / (max - min)) * 100;
+  input.style.setProperty("--range-progress", `${pct}%`);
+}
+
 function updatePasswordHint() {
   const len = Number(pwLength.value);
   pwLengthValue.textContent = String(len);
@@ -247,6 +280,7 @@ function updatePasswordHint() {
     len < 14
       ? "Use 14 characters or more to generate a strong password."
       : `${len} characters is a solid length.`;
+  updateRangeFill(pwLength);
 }
 
 function updatePassphraseHint() {
@@ -256,10 +290,26 @@ function updatePassphraseHint() {
     words < 6
       ? "Use 6 words or more to generate a strong passphrase."
       : `${words} words is a solid length.`;
+  updateRangeFill(ppWords);
 }
 
 pwLength.addEventListener("input", updatePasswordHint);
 ppWords.addEventListener("input", updatePassphraseHint);
+
+// Keep typed values inside the field's declared min/max — the number
+// spinner enforces this, but typing (or pasting) doesn't.
+function clampNumberInput(input) {
+  if (input.value === "") return;
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const val = Number(input.value);
+  if (Number.isNaN(val)) return;
+  input.value = String(Math.min(max, Math.max(min, val)));
+}
+
+[pwMinNumbers, pwMinSpecial].forEach((input) => {
+  input.addEventListener("change", () => clampNumberInput(input));
+});
 
 // Username: which fields matter depends on the selected style (an email
 // field for plus-addressed, a domain for catch-all, a service picker for
@@ -279,6 +329,17 @@ unStyle.addEventListener("change", () => {
 });
 
 generateBtn.addEventListener("click", generate);
+
+// Enter anywhere in an options panel forges a new value, so keyboard users
+// don't have to tab all the way down to the button every time.
+Object.values(panels).forEach((panel) => {
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    if (event.target.tagName === "TEXTAREA") return;
+    event.preventDefault();
+    generate();
+  });
+});
 
 // ---- copy to clipboard -----------------------------------------------------
 
@@ -308,15 +369,27 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("is-visible"), 1800);
 }
 
+const CHECK_ICON_SVG =
+  '<svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// Briefly swaps a copy button's icon to a checkmark so the confirmation
+// isn't color-only (helps anyone who can't easily tell brass from teal).
+function flashCopied(button) {
+  const original = button.innerHTML;
+  button.innerHTML = CHECK_ICON_SVG;
+  button.classList.add("is-copied");
+  setTimeout(() => {
+    button.innerHTML = original;
+    button.classList.remove("is-copied");
+  }, 1200);
+}
+
 copyBtn.addEventListener("click", async () => {
   if (!currentValue) return;
   const ok = await copyText(currentValue.value);
   if (ok) {
-    copyBtn.classList.add("is-copied");
+    flashCopied(copyBtn);
     showToast("Copied to clipboard");
-    setTimeout(() => {
-      copyBtn.classList.remove("is-copied");
-    }, 1200);
   } else {
     showToast("Couldn't copy — select and copy manually");
   }
@@ -387,6 +460,7 @@ function renderHistory() {
     const badge = document.createElement("span");
     badge.className = "history-badge";
     badge.textContent = TYPE_LABELS[entry.type] || entry.type;
+    badge.dataset.short = TYPE_LABELS_SHORT[entry.type] || (entry.type || "").slice(0, 2).toUpperCase();
 
     const value = document.createElement("span");
     value.className = "history-value";
@@ -407,6 +481,7 @@ function renderHistory() {
       '<svg viewBox="0 0 20 20" fill="none"><rect x="7.25" y="7.25" width="9.5" height="9.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M4.75 12.75H4A1.25 1.25 0 0 1 2.75 11.5V4A1.25 1.25 0 0 1 4 2.75h7.5A1.25 1.25 0 0 1 12.75 4v.75" stroke="currentColor" stroke-width="1.4"/></svg>';
     copyEntryBtn.addEventListener("click", async () => {
       const ok = await copyText(entry.value);
+      if (ok) flashCopied(copyEntryBtn);
       showToast(ok ? "Copied to clipboard" : "Couldn't copy — select and copy manually");
     });
 
