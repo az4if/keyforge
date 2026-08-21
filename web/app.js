@@ -517,3 +517,15 @@ updateUsernameFieldVisibility();
 resetPlate();
 renderHistory();
 loadWasm();
+
+// ---- pwa: service worker registration -------------------------------------
+// Registered after load so it never competes with the wasm module for the
+// initial paint. Fails silently (e.g. served over plain http, or the
+// browser doesn't support it) since the app works fully without it.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch((err) => {
+      console.error("Service worker registration failed:", err);
+    });
+  });
+}
