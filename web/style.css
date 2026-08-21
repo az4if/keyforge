@@ -448,8 +448,14 @@ body {
 input[type="range"] {
   --range-progress: 0%;
   width: 100%;
+  height: 18px;
   -webkit-appearance: none;
   appearance: none;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(
@@ -457,32 +463,32 @@ input[type="range"] {
     var(--brass) var(--range-progress),
     var(--surface-raised) var(--range-progress)
   );
-  outline: none;
-  cursor: pointer;
-}
-input[type="range"]::-moz-range-progress {
-  height: 4px;
-  border-radius: 2px 0 0 2px;
-  background: var(--brass);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
+  box-sizing: border-box;
   width: 18px;
   height: 18px;
+  margin-top: -7px;
   border-radius: 50%;
   background: var(--brass-bright);
   border: 2px solid var(--brass-ink);
   cursor: pointer;
-  margin-top: -7px;
 }
 input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: 2px;
   background: var(--surface-raised);
 }
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px 0 0 2px;
+  background: var(--brass);
+}
 input[type="range"]::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--brass-bright);
   border: 2px solid var(--brass-ink);
